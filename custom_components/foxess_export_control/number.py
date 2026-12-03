@@ -1,4 +1,5 @@
 import logging
+from datetime import timedelta
 from homeassistant.components.number import NumberEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfPower
@@ -14,7 +15,7 @@ async def async_setup_entry(hass:HomeAssistant,entry:ConfigEntry,async_add_entit
     async def update():
         try:return await api.get_export_limit()
         except FoxESSApiError as e:raise UpdateFailed(str(e)) from e
-    coordinator=DataUpdateCoordinator(hass,_LOGGER,name=f"FoxESS Export Limit {entry.data[CONF_DEVICE_SN]}",update_method=update,update_interval=None)
+    coordinator=DataUpdateCoordinator(hass,_LOGGER,name=f"FoxESS Export Limit {entry.data[CONF_DEVICE_SN]}",update_method=update,update_interval=timedelta(minutes=5))
     await coordinator.async_config_entry_first_refresh()
     async_add_entities([FoxESSExportLimitNumber(coordinator,api,entry)])
 class FoxESSExportLimitNumber(CoordinatorEntity,NumberEntity):
@@ -31,4 +32,6 @@ class FoxESSExportLimitNumber(CoordinatorEntity,NumberEntity):
     def native_value(self): return self.coordinator.data
     async def async_set_native_value(self,value:float):
         value=max(MIN_EXPORT_LIMIT,min(MAX_EXPORT_LIMIT,int(round(value/EXPORT_STEP)*EXPORT_STEP)))
-        await self._api.set_export_limit(value); self.coordinator.async_set_updated_data(value)
+        await self._api.set_export_limit(value)
+        # Read the authoritative cloud setting instead of assuming the write stuck.
+        await self.coordinator.async_refresh()
